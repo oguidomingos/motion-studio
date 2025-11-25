@@ -1,0 +1,68 @@
+.icon-picker {
+  background: #1f1f1f;
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 10px;
+  margin-top: 6px;
+}
+
+.icon-picker-header {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.icon-picker-header input {
+  flex: 1;
+  background: #2a2a2a;
+  border: 1px solid #444;
+  color: #fff;
+  padding: 8px 10px;
+  border-radius: 6px;
+}
+
+.icon-picker-header button {
+  background: #2a2a2a;
+  border: 1px solid #444;
+  color: #fff;
+  padding: 8px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.icon-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(54px, 1fr));
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.icon-item {
+  background: #111;
+  border: 1px solid #2f2f2f;
+  border-radius: 6px;
+  padding: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: #ddd;
+  font-size: 18px;
+}
+
+.icon-item svg {
+  width: 22px;
+  height: 22px;
+}
+
+.icon-item.selected {
+  border-color: #00aaff;
+  box-shadow: 0 0 10px rgba(0, 170, 255, 0.3);
+}
+
+.icon-error {
+  color: #ff8888;
+  font-size: 12px;
+  margin-bottom: 8px;
+}
