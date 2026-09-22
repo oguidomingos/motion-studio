@@ -3,8 +3,6 @@ import { Shape, Animation } from '../../App';
 import { Plus, Play } from 'lucide-react';
 import IconPicker from '../IconPicker/IconPicker';
 import { ensureFont } from './FontLoader';
-import KeyframeButton from './KeyframeButton';
-import { getCurrentValue, getPreviousValue } from '../../utils/animationEngine';
 import './PropertyPanel.css';
 
 interface PropertyPanelProps {
@@ -16,9 +14,6 @@ interface PropertyPanelProps {
   onAddAnimation: (animation: Omit<Animation, 'id'>) => void;
   onUpdateAnimation: (animationId: string, updates: Partial<Animation>) => void;
   onRemoveAnimation: (animationId: string) => void;
-  onAddCameraAnimation: (animation: Omit<Animation, 'id'>) => void;
-  width: number;
-  onWidthChange: (width: number) => void;
 }
 
 const PropertyPanel: React.FC<PropertyPanelProps> = ({
@@ -30,9 +25,6 @@ const PropertyPanel: React.FC<PropertyPanelProps> = ({
   onAddAnimation,
   onUpdateAnimation,
   onRemoveAnimation,
-  onAddCameraAnimation,
-  width,
-  onWidthChange,
 }) => {
   const [animProperty, setAnimProperty] = useState('x');
   const [animTo, setAnimTo] = useState(0);
@@ -40,113 +32,22 @@ const PropertyPanel: React.FC<PropertyPanelProps> = ({
   const [animDelay, setAnimDelay] = useState(0);
   const [animEasing, setAnimEasing] = useState('linear');
   const [animStartTime, setAnimStartTime] = useState(0);
-  const [animPhase, setAnimPhase] = useState<'in' | 'out'>('in');
-  const [isResizing, setIsResizing] = useState(false);
 
   const { properties } = shape;
 
-  // Helper to check if there's a keyframe for this property at current time
-  const hasKeyframeAt = (property: string, time: number, tolerance = 0.05): Animation | null => {
-    return shape.animations.find(
-      (anim) => anim.property === property && Math.abs(anim.startTime - time) < tolerance
-    ) || null;
-  };
-
-  // Helper to check if keyframing is enabled for a property (has any keyframes)
-  const isKeyframingEnabled = (property: string): boolean => {
-    return shape.animations.some((anim) => anim.property === property);
-  };
-
-  const handleKeyframeToggle = (property: string) => {
-    const existingKeyframe = hasKeyframeAt(property, currentTime);
-
-    if (existingKeyframe) {
-      // Remove keyframe at current time
-      onRemoveAnimation(existingKeyframe.id);
-    } else {
-      // Add keyframe at current time with CURRENT ANIMATED VALUE
-      // This ensures the value doesn't jump when creating a keyframe
-      const currentAnimatedValue = getCurrentValue(shape, property, currentTime);
-      const prevValue = getPreviousValue(shape, property, currentTime);
-
-      onAddAnimation({
-        property,
-        label: property,
-        phase: 'in',
-        from: prevValue,
-        to: currentAnimatedValue,
-        duration: 0,
-        delay: 0,
-        easing: 'linear',
-        startTime: currentTime,
-      });
-    }
-  };
-
-  const handlePropertyChange = (property: string, newValue: any) => {
-    if (isKeyframingEnabled(property)) {
-      // Keyframing is enabled - only update/create keyframes, don't touch base property
-      const existingKeyframe = hasKeyframeAt(property, currentTime);
-
-      if (existingKeyframe) {
-        // Update existing keyframe's value
-        if (existingKeyframe.duration === 0) {
-          // Zero-duration keyframe (point in time) - update both from and to
-          onUpdateAnimation(existingKeyframe.id, { from: newValue, to: newValue });
-        } else {
-          // Animation keyframe - update the target value
-          onUpdateAnimation(existingKeyframe.id, { to: newValue });
-        }
-      } else {
-        // Create new keyframe at current time
-        const prevValue = getPreviousValue(shape, property, currentTime);
-
-        onAddAnimation({
-          property,
-          label: property,
-          phase: 'in',
-          from: prevValue,
-          to: newValue,
-          duration: 0,
-          delay: 0,
-          easing: 'linear',
-          startTime: currentTime,
-        });
-      }
-    } else {
-      // No keyframing - update base property directly
-      onUpdateProperty(property, newValue);
-    }
-  };
-
-  const NumberInput = ({ label, prop, min, max, step = 1 }: any) => {
-    const hasKeyframe = hasKeyframeAt(prop, currentTime);
-    // Display the current animated value, not the base property
-    const displayValue = getCurrentValue(shape, prop, currentTime);
-
-    return (
-      <div className="property-row">
-        <label>{label}</label>
-        <div className="property-input-group">
-          <KeyframeButton
-            property={prop}
-            currentTime={currentTime}
-            hasKeyframe={!!hasKeyframe}
-            onAddKeyframe={() => handleKeyframeToggle(prop)}
-            onRemoveKeyframe={() => handleKeyframeToggle(prop)}
-          />
-          <input
-            type="number"
-            value={displayValue || 0}
-            onChange={(e) => handlePropertyChange(prop, parseFloat(e.target.value))}
-            min={min}
-            max={max}
-            step={step}
-          />
-        </div>
-      </div>
-    );
-  };
+  const NumberInput = ({ label, prop, min, max, step = 1 }: any) => (
+    <div className="property-row">
+      <label>{label}</label>
+      <input
+        type="number"
+        value={properties[prop as keyof typeof properties] || 0}
+        onChange={(e) => onUpdateProperty(prop, parseFloat(e.target.value))}
+        min={min}
+        max={max}
+        step={step}
+      />
+    </div>
+  );
 
   const ColorInput = ({ label, prop }: any) => {
     const [open, setOpen] = useState(false);
@@ -206,7 +107,6 @@ const PropertyPanel: React.FC<PropertyPanelProps> = ({
     onAddAnimation({
       property: animProperty,
       label: label || animProperty,
-      phase: animPhase,
       from: currentValue,
       to: animTo,
       duration: animDuration,
@@ -223,7 +123,6 @@ const PropertyPanel: React.FC<PropertyPanelProps> = ({
         onAddAnimation({
           property: 'y',
           label: 'Slide Up',
-          phase: 'in',
           from: canvasHeight + 200,
           to: properties.y,
           duration: 1,
@@ -238,7 +137,6 @@ const PropertyPanel: React.FC<PropertyPanelProps> = ({
         onAddAnimation({
           property: 'y',
           label: 'Slide Down',
-          phase: 'in',
           from: -200,
           to: properties.y,
           duration: 1,
@@ -253,7 +151,6 @@ const PropertyPanel: React.FC<PropertyPanelProps> = ({
         onAddAnimation({
           property: 'x',
           label: 'Slide Left',
-          phase: 'in',
           from: canvasWidth + 300,
           to: properties.x,
           duration: 1,
@@ -268,7 +165,6 @@ const PropertyPanel: React.FC<PropertyPanelProps> = ({
         onAddAnimation({
           property: 'x',
           label: 'Slide Right',
-          phase: 'in',
           from: -300,
           to: properties.x,
           duration: 1,
@@ -283,7 +179,6 @@ const PropertyPanel: React.FC<PropertyPanelProps> = ({
         onAddAnimation({
           property: 'y',
           label: 'Slide Out Up',
-          phase: 'out',
           from: properties.y,
           to: -200,
           duration: 0.8,
@@ -298,7 +193,6 @@ const PropertyPanel: React.FC<PropertyPanelProps> = ({
         onAddAnimation({
           property: 'y',
           label: 'Slide Out Down',
-          phase: 'out',
           from: properties.y,
           to: canvasHeight + 200,
           duration: 0.8,
@@ -313,7 +207,6 @@ const PropertyPanel: React.FC<PropertyPanelProps> = ({
         onAddAnimation({
           property: 'x',
           label: 'Slide Out Left',
-          phase: 'out',
           from: properties.x,
           to: -300,
           duration: 0.8,
@@ -328,7 +221,6 @@ const PropertyPanel: React.FC<PropertyPanelProps> = ({
         onAddAnimation({
           property: 'x',
           label: 'Slide Out Right',
-          phase: 'out',
           from: properties.x,
           to: canvasWidth + 300,
           duration: 0.8,
@@ -343,7 +235,6 @@ const PropertyPanel: React.FC<PropertyPanelProps> = ({
         onAddAnimation({
           property: 'scaleX',
           label: 'Zoom In',
-          phase: 'in',
           from: 0.2,
           to: properties.scaleX,
           duration: 0.8,
@@ -354,7 +245,6 @@ const PropertyPanel: React.FC<PropertyPanelProps> = ({
         onAddAnimation({
           property: 'scaleY',
           label: 'Zoom In',
-          phase: 'in',
           from: 0.2,
           to: properties.scaleY,
           duration: 0.8,
@@ -370,7 +260,6 @@ const PropertyPanel: React.FC<PropertyPanelProps> = ({
         onAddAnimation({
           property: 'scaleX',
           label: 'Zoom Out',
-          phase: 'out',
           from: properties.scaleX * 1.4,
           to: properties.scaleX,
           duration: 0.8,
@@ -381,7 +270,6 @@ const PropertyPanel: React.FC<PropertyPanelProps> = ({
         onAddAnimation({
           property: 'scaleY',
           label: 'Zoom Out',
-          phase: 'out',
           from: properties.scaleY * 1.4,
           to: properties.scaleY,
           duration: 0.8,
@@ -397,7 +285,6 @@ const PropertyPanel: React.FC<PropertyPanelProps> = ({
         onAddAnimation({
           property: 'opacity',
           label: 'Fade Out',
-          phase: 'out',
           from: properties.opacity,
           to: 0,
           duration: 0.6,
@@ -408,53 +295,8 @@ const PropertyPanel: React.FC<PropertyPanelProps> = ({
     },
   ];
 
-  const handleCameraFollow = () => {
-    const targetX = properties.x - canvasWidth / 2;
-    const targetY = properties.y - canvasHeight / 2;
-    onAddCameraAnimation({
-      property: 'x',
-      label: `Camera: ${shape.name}`,
-      phase: 'in',
-      to: targetX,
-      duration: 1,
-      delay: 0,
-      easing: 'easeInOutCubic',
-      startTime: currentTime,
-    });
-    onAddCameraAnimation({
-      property: 'y',
-      label: `Camera: ${shape.name}`,
-      phase: 'in',
-      to: targetY,
-      duration: 1,
-      delay: 0,
-      easing: 'easeInOutCubic',
-      startTime: currentTime,
-    });
-  };
-
-  useEffect(() => {
-    if (!isResizing) return;
-    const handleMouseMove = (e: MouseEvent) => {
-      const newWidth = Math.max(280, Math.min(600, e.clientX));
-      onWidthChange(newWidth);
-    };
-    const handleMouseUp = () => setIsResizing(false);
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
-    return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
-    };
-  }, [isResizing, onWidthChange]);
-
   return (
-    <div className="property-panel" style={{ width: `${width}px` }}>
-      <div
-        className="resize-handle resize-handle-left"
-        onMouseDown={() => setIsResizing(true)}
-        title="Arraste para redimensionar"
-      />
+    <div className="property-panel">
       <h2>{shape.name}</h2>
 
       <div className="property-section">
@@ -472,12 +314,6 @@ const PropertyPanel: React.FC<PropertyPanelProps> = ({
 
         {shape.type === 'circle' && <NumberInput label="Tamanho" prop="size" min={0} max={500} />}
         {shape.type === 'icon' && <NumberInput label="Tamanho" prop="size" min={0} max={500} />}
-        {shape.type === 'image' && (
-          <>
-            <NumberInput label="Largura" prop="width" min={0} max={2000} />
-            <NumberInput label="Altura" prop="height" min={0} max={2000} />
-          </>
-        )}
 
         {shape.type === 'text' && (
           <>
@@ -523,29 +359,6 @@ const PropertyPanel: React.FC<PropertyPanelProps> = ({
                 onUpdateProperty('iconName', name || '');
                 onUpdateProperty('iconUrl', key);
               }}
-            />
-          </div>
-        )}
-
-        {shape.type === 'image' && (
-          <div className="property-row column">
-            <label>Imagem (PNG/SVG)</label>
-            <input
-              type="file"
-              accept="image/png,image/svg+xml,image/*"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (!file) return;
-                const reader = new FileReader();
-                reader.onload = () => onUpdateProperty('imageSrc', reader.result as string);
-                reader.readAsDataURL(file);
-              }}
-            />
-            <input
-              type="text"
-              placeholder="https:// ou data:image/..."
-              value={properties.imageSrc || ''}
-              onChange={(e) => onUpdateProperty('imageSrc', e.target.value)}
             />
           </div>
         )}
@@ -606,14 +419,6 @@ const PropertyPanel: React.FC<PropertyPanelProps> = ({
             {shape.type === 'rect' && <option value="height">Altura</option>}
             {shape.type === 'circle' && <option value="size">Tamanho</option>}
             {shape.type === 'icon' && <option value="size">Tamanho</option>}
-          </select>
-        </div>
-
-        <div className="property-row">
-          <label>Tipo</label>
-          <select value={animPhase} onChange={(e) => setAnimPhase(e.target.value as 'in' | 'out')}>
-            <option value="in">Entrada</option>
-            <option value="out">Saída</option>
           </select>
         </div>
 
@@ -685,7 +490,6 @@ const PropertyPanel: React.FC<PropertyPanelProps> = ({
             onAddAnimation({
               property: animProperty,
               label: animProperty,
-              phase: animPhase,
               from: properties[animProperty as keyof typeof properties],
               to: animTo,
               duration: animDuration,
@@ -709,68 +513,50 @@ const PropertyPanel: React.FC<PropertyPanelProps> = ({
           </div>
         </div>
 
-        <div className="property-section nested">
-          <h4>🎥 Variação: câmera segue este item</h4>
-          <p className="small-hint">Em vez do ícone vir até a tela, movemos a câmera para centralizá-lo.</p>
-          <button className="add-animation-btn ghost" onClick={handleCameraFollow}>
-            Mover câmera para {shape.name}
-          </button>
-        </div>
-
         {shape.animations.length > 0 && (
           <div className="animations-list">
             <h4>Animações / Keyframes</h4>
-
-            {(['in', 'out'] as const).map((phase) => {
-              const group = shape.animations.filter((a) => (phase === 'out' ? a.phase === 'out' : a.phase !== 'out'));
-              if (group.length === 0) return null;
-              return (
-                <div key={phase}>
-                  <div className="anim-phase-label">{phase === 'in' ? 'Entrada' : 'Saída'}</div>
-                  {group.map((anim) => (
-                    <div key={anim.id} className="animation-item">
-                      <div className="anim-main">
-                        <Play size={12} />
-                        <span>
-                          {(anim.label || anim.property)}: {anim.from} &rarr; {anim.to}
-                        </span>
-                      </div>
-                      <div className="anim-edit-row">
-                        <label>Início</label>
-                        <input
-                          type="number"
-                          value={anim.startTime}
-                          min={0}
-                          step={0.1}
-                          onChange={(e) =>
-                            onUpdateAnimation(anim.id, { startTime: parseFloat(e.target.value) || 0 })
-                          }
-                        />
-                        <label>Duração</label>
-                        <input
-                          type="number"
-                          value={anim.duration}
-                          min={0}
-                          step={0.1}
-                          onChange={(e) =>
-                            onUpdateAnimation(anim.id, { duration: parseFloat(e.target.value) || 0 })
-                          }
-                        />
-                        <button
-                          className="mini-btn"
-                          onClick={() => onUpdateAnimation(anim.id, { startTime: currentTime })}
-                        >
-                          @tempo
-                        </button>
-                        <button className="mini-btn danger" onClick={() => onRemoveAnimation(anim.id)}>
-                          Remover
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+            {shape.animations.map((anim) => (
+              <div key={anim.id} className="animation-item">
+                <div className="anim-main">
+                  <Play size={12} />
+                  <span>
+                    {(anim.label || anim.property)}: {anim.from} &rarr; {anim.to}
+                  </span>
                 </div>
-              );
-            })}
+                <div className="anim-edit-row">
+                  <label>Início</label>
+                  <input
+                    type="number"
+                    value={anim.startTime}
+                    min={0}
+                    step={0.1}
+                    onChange={(e) =>
+                      onUpdateAnimation(anim.id, { startTime: parseFloat(e.target.value) || 0 })
+                    }
+                  />
+                  <label>Duração</label>
+                  <input
+                    type="number"
+                    value={anim.duration}
+                    min={0}
+                    step={0.1}
+                    onChange={(e) =>
+                      onUpdateAnimation(anim.id, { duration: parseFloat(e.target.value) || 0 })
+                    }
+                  />
+                  <button
+                    className="mini-btn"
+                    onClick={() => onUpdateAnimation(anim.id, { startTime: currentTime })}
+                  >
+                    @tempo
+                  </button>
+                  <button className="mini-btn danger" onClick={() => onRemoveAnimation(anim.id)}>
+                    Remover
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </div>

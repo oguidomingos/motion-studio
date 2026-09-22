@@ -1,10 +1,8 @@
-import React, { useMemo, useState, useRef, useCallback, useEffect } from 'react';
+import React, { useMemo, useState, useRef } from 'react';
 import Sidebar from './components/Sidebar/Sidebar';
 import Canvas from './components/Canvas/Canvas';
 import PropertyPanel from './components/PropertyPanel/PropertyPanel';
 import Timeline from './components/Timeline/Timeline';
-import ProjectManager from './components/ProjectManager/ProjectManager';
-import { autosave, loadAutosave, type ProjectData } from './utils/projectStorage';
 import './App.css';
 
 export interface Shape {
@@ -37,7 +35,6 @@ export interface ShapeProperties {
   fontSize?: number;
   fontFamily?: string;
   points?: number[][];
-  imageSrc?: string;
   shadowColor: string;
   shadowBlur: number;
   shadowOffsetX: number;
@@ -49,7 +46,6 @@ export interface Animation {
   id: string;
   property: string;
   label?: string;
-  phase?: 'in' | 'out';
   from: any;
   to: any;
   duration: number;
@@ -68,13 +64,6 @@ function App() {
   const [backgroundType, setBackgroundType] = useState<'color' | 'image' | 'video'>('color');
   const [backgroundValue, setBackgroundValue] = useState('');
   const [backgroundColor, setBackgroundColor] = useState('#111111');
-  const [timelineHeight, setTimelineHeight] = useState(200);
-  const [propertyPanelWidth, setPropertyPanelWidth] = useState(320);
-  const [cameraAnimations, setCameraAnimations] = useState<Animation[]>([]);
-  const canvasElementRef = useRef<HTMLCanvasElement | null>(null);
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const recordChunksRef = useRef<Blob[]>([]);
-  const [isRecording, setIsRecording] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const selectedShape = shapes.find((s) => s.id === selectedShapeId);
@@ -97,7 +86,7 @@ function App() {
       icon: { size: 140, strokeWidth: 0, iconName: '' },
       text: { text: 'Text', fontSize: 48, fontFamily: 'Inter' },
       line: { points: [[0, 0], [100, 100]] },
-      image: { width: 240, height: 240, imageSrc: '' },
+      image: { width: 200, height: 200 },
     };
 
     const newShape: Shape = {
@@ -187,10 +176,7 @@ function App() {
         shape.id === shapeId
           ? {
               ...shape,
-              animations: [
-                ...shape.animations,
-                { phase: 'in', ...animation, id: `anim-${Date.now()}` },
-              ],
+              animations: [...shape.animations, { ...animation, id: `anim-${Date.now()}` }],
             }
           : shape,
       ),
@@ -221,279 +207,6 @@ function App() {
       ),
     );
   };
-
-  const applyEasing = (t: number, easing: string): number => {
-    switch (easing) {
-      case 'linear':
-        return t;
-      case 'easeInQuad':
-        return t * t;
-      case 'easeOutQuad':
-        return t * (2 - t);
-      case 'easeInOutQuad':
-        return t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t;
-      case 'easeInCubic':
-        return t * t * t;
-      case 'easeOutCubic':
-        return --t * t * t + 1;
-      case 'easeInOutCubic':
-        return t < 0.5 ? 4 * t * t * t : (t - 1) * (2 * t - 2) * (2 * t - 2) + 1;
-      default:
-        return t;
-    }
-  };
-
-  const getCameraValueAt = (time: number) => {
-    const base: Record<string, number> = { x: 0, y: 0, zoom: 1 };
-    cameraAnimations.forEach((anim) => {
-      const start = anim.startTime + anim.delay;
-      const end = start + anim.duration;
-      if (time >= start && time <= end) {
-        const progress = (time - start) / anim.duration;
-        const eased = applyEasing(progress, anim.easing);
-        if (typeof anim.from === 'number' && typeof anim.to === 'number') {
-          base[anim.property] = anim.from + (anim.to - anim.from) * eased;
-        }
-      } else if (time > end) {
-        if (typeof anim.to === 'number') {
-          base[anim.property] = anim.to;
-        }
-      }
-    });
-    return base;
-  };
-
-  const addCameraAnimation = (animation: Omit<Animation, 'id'>) => {
-    const startTime = animation.startTime ?? 0;
-    const currentCam = getCameraValueAt(startTime);
-    const filledFrom =
-      typeof animation.from === 'number'
-        ? animation.from
-        : (currentCam as Record<string, number>)[animation.property] ?? 0;
-
-    setCameraAnimations((prev) => [
-      ...prev,
-      { phase: 'in', ...animation, from: filledFrom, id: `cam-${Date.now()}` },
-    ]);
-  };
-
-  const updateCameraAnimation = (animationId: string, updates: Partial<Animation>) => {
-    setCameraAnimations((prev) => prev.map((anim) => (anim.id === animationId ? { ...anim, ...updates } : anim)));
-  };
-
-  const removeCameraAnimation = (animationId: string) => {
-    setCameraAnimations((prev) => prev.filter((anim) => anim.id !== animationId));
-  };
-
-  const togglePlayPause = useCallback(() => setIsPlaying((prev) => !prev), []);
-
-  const stopRecording = useCallback(() => {
-    recorderRef.current?.stop();
-  }, []);
-
-  const startRecording = useCallback(() => {
-    const canvas = canvasElementRef.current;
-    if (!canvas) {
-      alert('Canvas ainda não está pronto para gravação.');
-      return;
-    }
-
-    const stream = canvas.captureStream
-      ? canvas.captureStream(60)
-      : (canvas as any).mozCaptureStream?.(60);
-
-    if (!stream) {
-      alert('Captura de vídeo não suportada neste navegador.');
-      return;
-    }
-
-    recordChunksRef.current = [];
-
-    let recorder: MediaRecorder;
-    try {
-      recorder = new MediaRecorder(stream, {
-        mimeType: 'video/webm;codecs=vp9,opus',
-        videoBitsPerSecond: 6_000_000,
-      });
-    } catch {
-      try {
-        recorder = new MediaRecorder(stream, { mimeType: 'video/webm', videoBitsPerSecond: 4_000_000 });
-      } catch (err) {
-        console.error(err);
-        alert('Não foi possível iniciar a gravação (MediaRecorder não suportado).');
-        return;
-      }
-    }
-
-    recorder.ondataavailable = (e) => {
-      if (e.data && e.data.size > 0) {
-        recordChunksRef.current.push(e.data);
-      }
-    };
-
-    recorder.onstop = () => {
-      setIsRecording(false);
-      const blob = new Blob(recordChunksRef.current, { type: 'video/webm' });
-      if (blob.size === 0) return;
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = 'timeline.webm';
-      link.click();
-      URL.revokeObjectURL(url);
-    };
-
-    recorder.start();
-    recorderRef.current = recorder;
-    setIsRecording(true);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      recorderRef.current?.stop();
-    };
-  }, []);
-
-  const getShapeSize = (shape: Shape) => {
-    const { properties } = shape;
-    const scaleX = properties.scaleX || 1;
-    const scaleY = properties.scaleY || 1;
-
-    if (shape.type === 'rect') {
-      return {
-        width: Math.max(1, (properties.width || 0) * scaleX),
-        height: Math.max(1, (properties.height || 0) * scaleY),
-      };
-    }
-
-    if (shape.type === 'circle' || shape.type === 'icon') {
-      const size = properties.size || 0;
-      return {
-        width: Math.max(1, size * scaleX),
-        height: Math.max(1, size * scaleY),
-      };
-    }
-
-    if (shape.type === 'image') {
-      const w = properties.width || 0;
-      const h = properties.height || 0;
-      return {
-        width: Math.max(1, w * scaleX),
-        height: Math.max(1, h * scaleY),
-      };
-    }
-
-    if (shape.type === 'line' && properties.points?.length) {
-      const xs = properties.points.map((p) => p[0]);
-      const ys = properties.points.map((p) => p[1]);
-      return {
-        width: Math.max(1, (Math.max(...xs) - Math.min(...xs)) * scaleX),
-        height: Math.max(1, (Math.max(...ys) - Math.min(...ys)) * scaleY),
-      };
-    }
-
-    if (shape.type === 'text') {
-      const baseWidth =
-        Math.max(40, (properties.text?.length || 1) * ((properties.fontSize || 48) * 0.6)) *
-        scaleX;
-      const baseHeight = Math.max(20, (properties.fontSize || 48) * scaleY);
-      return { width: baseWidth, height: baseHeight };
-    }
-
-    return { width: 100 * scaleX, height: 100 * scaleY };
-  };
-
-  const alignSelectedShape = (
-    position: 'centerX' | 'centerY' | 'left' | 'right' | 'top' | 'bottom',
-  ) => {
-    if (!selectedShape) return;
-    const { width: shapeWidth, height: shapeHeight } = getShapeSize(selectedShape);
-    const halfW = shapeWidth / 2;
-    const halfH = shapeHeight / 2;
-
-    switch (position) {
-      case 'centerX':
-        updateShapeProperty(selectedShape.id, 'x', canvasWidth / 2);
-        break;
-      case 'centerY':
-        updateShapeProperty(selectedShape.id, 'y', canvasHeight / 2);
-        break;
-      case 'left':
-        updateShapeProperty(selectedShape.id, 'x', halfW);
-        break;
-      case 'right':
-        updateShapeProperty(selectedShape.id, 'x', canvasWidth - halfW);
-        break;
-      case 'top':
-        updateShapeProperty(selectedShape.id, 'y', halfH);
-        break;
-      case 'bottom':
-        updateShapeProperty(selectedShape.id, 'y', canvasHeight - halfH);
-        break;
-    }
-  };
-
-  const loadProjectData = (project: ProjectData) => {
-    if (project.shapes) setShapes(project.shapes);
-    if (project.duration) setDuration(project.duration);
-    if (project.aspectRatio) setAspectRatio(project.aspectRatio as any);
-    if (project.backgroundType) setBackgroundType(project.backgroundType as any);
-    if (project.backgroundValue) setBackgroundValue(project.backgroundValue);
-    if (project.backgroundColor) setBackgroundColor(project.backgroundColor);
-    if (project.cameraAnimations) setCameraAnimations(project.cameraAnimations);
-    if (project.timelineHeight) setTimelineHeight(project.timelineHeight);
-    if (project.propertyPanelWidth) setPropertyPanelWidth(project.propertyPanelWidth);
-    setSelectedShapeId(null);
-  };
-
-  // Carregar autosave ao iniciar
-  useEffect(() => {
-    const autosavedProject = loadAutosave();
-    if (autosavedProject && autosavedProject.shapes.length > 0) {
-      const shouldLoad = confirm('Encontramos um projeto salvo automaticamente. Deseja recuperá-lo?');
-      if (shouldLoad) {
-        loadProjectData(autosavedProject);
-      }
-    }
-  }, []);
-
-  // Autosave a cada 30 segundos
-  useEffect(() => {
-    const timer = setInterval(() => {
-      autosave({
-        version: 1,
-        shapes,
-        duration,
-        aspectRatio,
-        backgroundType,
-        backgroundValue,
-        backgroundColor,
-        cameraAnimations,
-        timelineHeight,
-        propertyPanelWidth,
-      });
-    }, 30000); // 30 segundos
-
-    return () => clearInterval(timer);
-  }, [shapes, duration, aspectRatio, backgroundType, backgroundValue, backgroundColor, cameraAnimations, timelineHeight, propertyPanelWidth]);
-
-  // Tecla Space para play/pause
-  useEffect(() => {
-    const handleKeyPress = (e: KeyboardEvent) => {
-      // Ignorar se estiver digitando em um input
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
-        return;
-      }
-
-      if (e.code === 'Space') {
-        e.preventDefault();
-        togglePlayPause();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyPress);
-    return () => window.removeEventListener('keydown', handleKeyPress);
-  }, [togglePlayPause]);
 
   return (
     <div className="app">
@@ -567,48 +280,26 @@ function App() {
           </div>
 
           <div className="control-group export-group">
-            <label>Gerenciar Projetos</label>
-            <ProjectManager
-              onLoad={loadProjectData}
-              currentProject={{
-                version: 1,
-                shapes,
-                duration,
-                aspectRatio,
-                backgroundType,
-                backgroundValue,
-                backgroundColor,
-                cameraAnimations,
-                timelineHeight,
-                propertyPanelWidth,
-              }}
-            />
-          </div>
-
-          <div className="control-group export-group">
-            <label>Exportar vídeo (WebM)</label>
-            <div className="export-actions">
-              <button onClick={startRecording} disabled={isRecording}>
-                {isRecording ? 'Gravando...' : 'Iniciar gravação'}
-              </button>
-              <button onClick={stopRecording} disabled={!isRecording}>
-                Parar & Baixar
-              </button>
-            </div>
-            <small style={{ color: '#888' }}>
-              Grava direto do canvas via MediaRecorder (WebM). Converta para MP4 com ffmpeg se precisar.
-            </small>
-          </div>
-
-          <div className="control-group export-group">
             <label>Posicionar selecionado</label>
             <div className="export-actions">
-              <button onClick={() => alignSelectedShape('centerX')}>Centro X</button>
-              <button onClick={() => alignSelectedShape('centerY')}>Centro Y</button>
-              <button onClick={() => alignSelectedShape('left')}>Esquerda</button>
-              <button onClick={() => alignSelectedShape('right')}>Direita</button>
-              <button onClick={() => alignSelectedShape('top')}>Topo</button>
-              <button onClick={() => alignSelectedShape('bottom')}>Base</button>
+              <button onClick={() => selectedShape && updateShapeProperty(selectedShape.id, 'x', canvasWidth / 2)}>
+                Centro X
+              </button>
+              <button onClick={() => selectedShape && updateShapeProperty(selectedShape.id, 'y', canvasHeight / 2)}>
+                Centro Y
+              </button>
+              <button onClick={() => selectedShape && updateShapeProperty(selectedShape.id, 'x', canvasWidth * 0.25)}>
+                Esquerda
+              </button>
+              <button onClick={() => selectedShape && updateShapeProperty(selectedShape.id, 'x', canvasWidth * 0.75)}>
+                Direita
+              </button>
+              <button onClick={() => selectedShape && updateShapeProperty(selectedShape.id, 'y', canvasHeight * 0.25)}>
+                Topo
+              </button>
+              <button onClick={() => selectedShape && updateShapeProperty(selectedShape.id, 'y', canvasHeight * 0.75)}>
+                Base
+              </button>
             </div>
           </div>
         </div>
@@ -618,14 +309,12 @@ function App() {
           selectedShapeId={selectedShapeId}
           currentTime={currentTime}
           onSelectShape={setSelectedShapeId}
-        onUpdateShape={updateShapeProperty}
-        width={canvasWidth}
-        height={canvasHeight}
-        cameraAnimations={cameraAnimations}
+          onUpdateShape={updateShapeProperty}
+          width={canvasWidth}
+          height={canvasHeight}
           backgroundType={backgroundType}
           backgroundValue={backgroundValue}
           backgroundColor={backgroundColor}
-          onCanvasReady={(el) => (canvasElementRef.current = el)}
         />
 
         <Timeline
@@ -634,17 +323,9 @@ function App() {
           duration={duration}
           isPlaying={isPlaying}
           onTimeChange={setCurrentTime}
-          onPlayPause={togglePlayPause}
+          onPlayPause={() => setIsPlaying((prev) => !prev)}
           onDurationChange={setDuration}
           onUpdateAnimation={updateAnimation}
-          cameraAnimations={cameraAnimations}
-          onUpdateCameraAnimation={updateCameraAnimation}
-          onRemoveAnimation={removeAnimation}
-          onRemoveCameraAnimation={removeCameraAnimation}
-          height={timelineHeight}
-          onHeightChange={setTimelineHeight}
-          onSelectShape={setSelectedShapeId}
-          selectedShapeId={selectedShapeId}
         />
       </div>
 
@@ -658,9 +339,6 @@ function App() {
           onAddAnimation={(anim) => addAnimation(selectedShape.id, anim)}
           onUpdateAnimation={(animId, updates) => updateAnimation(selectedShape.id, animId, updates)}
           onRemoveAnimation={(animId) => removeAnimation(selectedShape.id, animId)}
-          onAddCameraAnimation={addCameraAnimation}
-          width={propertyPanelWidth}
-          onWidthChange={setPropertyPanelWidth}
         />
       )}
     </div>

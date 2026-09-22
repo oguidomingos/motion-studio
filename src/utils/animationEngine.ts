@@ -28,6 +28,16 @@ export function applyEasing(t: number, easing: string): number {
  * Get the animated properties for a shape at a specific time.
  * This applies all animations/keyframes and returns the interpolated values.
  * 
+ * TWO TYPES OF ANIMATIONS:
+ * 1. **Traditional Animations** (duration > 0):
+ *    - Animate from `from` to `to` over their duration
+ *    - Used for preset animations like "Slide Up", "Fade Out"
+ * 
+ * 2. **Keyframes** (duration = 0):
+ *    - Define a value at a specific point in time
+ *    - Interpolate BETWEEN consecutive keyframes
+ *    - Used for manual keyframe animation
+ * 
  * @param shape - The shape with base properties and animations
  * @param time - The current time in seconds
  * @returns The properties with animations applied
@@ -39,25 +49,88 @@ export function getAnimatedProperties(
   // Start with base properties
   const props = { ...shape.properties };
 
-  // Apply each animation/keyframe
+  // Group animations by property
+  const animsByProperty: Record<string, Animation[]> = {};
   shape.animations.forEach((anim) => {
-    const animStart = anim.startTime + anim.delay;
-    const animEnd = animStart + anim.duration;
-
-    if (time >= animStart && time <= animEnd) {
-      // We're within the animation timeframe - interpolate
-      const progress = anim.duration === 0 ? 1 : (time - animStart) / anim.duration;
-      const easedProgress = applyEasing(progress, anim.easing);
-
-      if (typeof anim.from === 'number' && typeof anim.to === 'number') {
-        const interpolatedValue = anim.from + (anim.to - anim.from) * easedProgress;
-        (props as any)[anim.property] = interpolatedValue;
-      }
-    } else if (time > animEnd) {
-      // After animation - use the 'to' value
-      (props as any)[anim.property] = anim.to;
+    if (!animsByProperty[anim.property]) {
+      animsByProperty[anim.property] = [];
     }
-    // Before animation - use base property (no change needed)
+    animsByProperty[anim.property].push(anim);
+  });
+
+  // For each property, apply animations
+  Object.entries(animsByProperty).forEach(([property, anims]) => {
+    // Sort by start time
+    const sorted = anims.sort((a, b) => a.startTime - b.startTime);
+
+    // Separate traditional animations from keyframes
+    const traditionalAnims = sorted.filter(a => a.duration > 0);
+    const keyframes = sorted.filter(a => a.duration === 0);
+
+    // Apply traditional animations first
+    for (const anim of traditionalAnims) {
+      const animStart = anim.startTime + anim.delay;
+      const animEnd = animStart + anim.duration;
+
+      if (time >= animStart && time <= animEnd) {
+        // We're inside this animation
+        const progress = (time - animStart) / anim.duration;
+        const easedProgress = applyEasing(progress, anim.easing || 'linear');
+
+        if (typeof anim.from === 'number' && typeof anim.to === 'number') {
+          const interpolatedValue = anim.from + (anim.to - anim.from) * easedProgress;
+          (props as any)[property] = interpolatedValue;
+        }
+      } else if (time > animEnd) {
+        // Animation has finished, use the 'to' value
+        (props as any)[property] = anim.to;
+      }
+      // If time < animStart, we don't apply this animation yet
+    }
+
+    // Then apply keyframe interpolation (if any keyframes exist)
+    if (keyframes.length > 0) {
+      let prevKeyframe: Animation | null = null;
+      let nextKeyframe: Animation | null = null;
+
+      for (let i = 0; i < keyframes.length; i++) {
+        const kf = keyframes[i];
+
+        if (kf.startTime <= time) {
+          prevKeyframe = kf;
+        }
+
+        if (kf.startTime > time && !nextKeyframe) {
+          nextKeyframe = kf;
+          break;
+        }
+      }
+
+      // Apply keyframe logic
+      if (prevKeyframe && !nextKeyframe) {
+        // After all keyframes - use last keyframe's value
+        (props as any)[property] = prevKeyframe.to;
+      } else if (prevKeyframe && nextKeyframe) {
+        // Between two keyframes - interpolate!
+        const startTime = prevKeyframe.startTime;
+        const endTime = nextKeyframe.startTime;
+        const duration = endTime - startTime;
+
+        if (duration === 0) {
+          // Keyframes at same time - use the later one
+          (props as any)[property] = nextKeyframe.to;
+        } else {
+          const progress = (time - startTime) / duration;
+          const easedProgress = applyEasing(progress, prevKeyframe.easing || 'linear');
+
+          if (typeof prevKeyframe.to === 'number' && typeof nextKeyframe.to === 'number') {
+            const interpolatedValue = prevKeyframe.to + (nextKeyframe.to - prevKeyframe.to) * easedProgress;
+            (props as any)[property] = interpolatedValue;
+          }
+        }
+      }
+      // If !prevKeyframe, keep current value (from traditional anims or base)
+    }
   });
 
   return props;

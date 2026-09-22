@@ -26,69 +26,38 @@ const IconPicker: React.FC<IconPickerProps> = ({ value, onChange }) => {
   const [query, setQuery] = useState('');
 
   const filtered = useMemo(() => {
-    if (!query) return ALL_ICONS.slice(0, 120); // Limitar renderização inicial
+    if (!query) return ALL_ICONS;
     const q = query.toLowerCase();
-    return ALL_ICONS.filter((icon) => icon.iconName.toLowerCase().includes(q)).slice(0, 200);
+    return ALL_ICONS.filter((icon) => icon.iconName.toLowerCase().includes(q));
   }, [query]);
-
-  const handleIconClick = React.useCallback((iconName: string) => {
-    onChange(iconName, iconName);
-  }, [onChange]);
 
   return (
     <div className="icon-picker">
       <div className="icon-picker-header">
         <input
           type="text"
-          placeholder={`Buscar ícone (${ALL_ICONS.length} disponíveis)`}
+          placeholder={`Buscar ícone (${ALL_ICONS.length})`}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
       </div>
       <div className="icon-grid">
-        {filtered.length === 0 && query && (
-          <div style={{ padding: '20px', color: '#888', textAlign: 'center' }}>
-            Nenhum ícone encontrado para "{query}"
-          </div>
-        )}
         {filtered.map((icon) => {
           const key = icon.iconName;
           return (
-            <IconButton
+            <button
               key={key}
-              icon={icon}
-              iconName={key}
-              isSelected={value === key}
-              onClick={handleIconClick}
-            />
+              className={`icon-item ${value === key ? 'selected' : ''}`}
+              onClick={() => onChange(key, key)}
+              title={key}
+            >
+              <FontAwesomeIcon icon={icon} />
+            </button>
           );
         })}
-        {!query && filtered.length === 120 && (
-          <div style={{ padding: '10px', color: '#666', fontSize: '12px', textAlign: 'center', gridColumn: '1 / -1' }}>
-            💡 Use a busca para encontrar mais ícones
-          </div>
-        )}
       </div>
     </div>
   );
 };
 
-// Componente memo para evitar re-renders desnecessários de cada botão
-const IconButton = React.memo<{
-  icon: IconDefinition;
-  iconName: string;
-  isSelected: boolean;
-  onClick: (iconName: string) => void;
-}>(({ icon, iconName, isSelected, onClick }) => (
-  <button
-    className={`icon-item ${isSelected ? 'selected' : ''}`}
-    onClick={() => onClick(iconName)}
-    title={iconName}
-  >
-    <FontAwesomeIcon icon={icon} />
-  </button>
-));
-
-IconButton.displayName = 'IconButton';
-
-export default React.memo(IconPicker);
+export default IconPicker;

@@ -50,10 +50,6 @@ const Sidebar: React.FC<SidebarProps> = ({
           <Minus size={20} />
           <span>Line</span>
         </button>
-        <button onClick={() => onAddShape('image')} title="Imagem (PNG/SVG)">
-          <Image size={20} />
-          <span>Image</span>
-        </button>
         <button onClick={() => onAddShape('icon')} title="Ícone SVG">
           <Shapes size={20} />
           <span>Icon</span>
